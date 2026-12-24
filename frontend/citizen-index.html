@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Civic Sentinel | Report an Issue</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body class="citizen-page">
+
+<div class="topbar">
+  <div class="brand"><span class="brand-mark"><svg class="brand-logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 28 6v8c0 8-5 13-12 16C9 27 4 22 4 14V6l12-4Zm-5 8v5h3v7h4v-7h3v-5h-3V7h-4v3h-3Z"/></svg></span><span class="brand-copy">Civic Sentinel
+    <small>AI-Powered Smart City Complaint System</small></span>
+  </div>
+  <div>
+    <a class="btn btn-secondary" href="#" onclick="showTab('track')">Track My Complaints</a>
+    <a class="btn btn-secondary" href="/admin">Admin Login →</a>
+  </div>
+</div>
+
+<div class="container">
+
+  <header class="page-heading hero-heading">
+    <div class="page-kicker">▣ &nbsp; Citizen response desk</div>
+    <h1>Make your city better, one report at a time.</h1>
+    <p>Capture an issue, share its location, and let the civic team take it from there.</p>
+    <div class="tabs hero-actions">
+      <button class="tab-btn active" id="tab-report" onclick="showTab('report')">▣ &nbsp; Report an Issue</button>
+      <button class="tab-btn" id="tab-track" onclick="showTab('track')">☷ &nbsp; Track My Complaints</button>
+    </div>
+  </header>
+
+  <!-- ===================== REPORT TAB ===================== -->
+  <div id="panel-report">
+    <div class="grid grid-2">
+
+      <!-- LEFT: Camera / Upload -->
+      <div class="card">
+        <h3>1. Capture / Upload Photo of the Issue</h3>
+        <p class="subtitle">Use your webcam or upload an image of the pothole / garbage.</p>
+
+        <div class="tabs">
+          <button class="tab-btn active" id="mode-cam" onclick="setCaptureMode('cam')">Use Webcam</button>
+          <button class="tab-btn" id="mode-upload" onclick="setCaptureMode('upload')">Upload Image</button>
+        </div>
+
+        <div id="cam-block">
+          <div class="video-wrap"><video id="video" autoplay playsinline></video></div>
+          <div style="display:flex; gap:10px; margin-top:10px;">
+            <button class="btn btn-primary btn-block" onclick="capturePhoto()">📸 Capture Photo</button>
+          </div>
+        </div>
+
+        <div id="upload-block" style="display:none;">
+          <div class="preview-wrap" id="uploadPreviewWrap">
+            <span style="color:#90a4b7;">No image selected</span>
+          </div>
+          <input type="file" id="fileInput" accept="image/*" style="margin-top:10px;">
+        </div>
+
+        <canvas id="canvas" style="display:none;"></canvas>
+
+        <div id="capturedPreview" style="display:none; margin-top:14px;">
+          <label>Captured Photo</label>
+          <div class="preview-wrap"><img id="capturedImg" alt="captured"></div>
+          <button class="btn btn-secondary" style="margin-top:8px;" onclick="retake()">🔄 Retake</button>
+        </div>
+
+        <div class="location-row">
+          <label>📍 Live GPS Location</label>
+          <button class="btn btn-secondary location-refresh" type="button" onclick="initGeo()">Refresh location</button>
+        </div>
+        <div id="gpsStatus" class="gps-pill">Fetching live location…</div>
+
+        <div id="aiResultBox"></div>
+      </div>
+
+      <!-- RIGHT: Complaint Form -->
+      <div class="card">
+        <h3>2. Your Details</h3>
+        <label>Full Name *</label>
+        <input type="text" id="citizenName" placeholder="e.g. Ramesh Kumar">
+
+        <label>Phone Number *</label>
+        <input type="text" id="citizenPhone" placeholder="e.g. 9876543210">
+
+        <label>Email (optional)</label>
+        <input type="email" id="citizenEmail" placeholder="you@email.com">
+
+        <label>Exact Location Address</label>
+        <input type="text" id="address" placeholder="Waiting for GPS address…">
+        <small id="addressStatus" class="field-hint">GPS coordinates are required. The address will be resolved from OpenStreetMap.</small>
+
+        <div class="action-stack" style="margin-top:20px;">
+          <button class="btn btn-secondary btn-block" id="analyzeBtn" onclick="analyzeImage()">
+            🧠 Analyze Image
+          </button>
+          <button class="btn btn-primary btn-block" id="submitBtn" onclick="submitComplaint()" disabled>
+            🚀 Submit Complaint
+          </button>
+        </div>
+        <div id="submitStatus" style="margin-top:10px; color:#90a4b7; font-size:0.85rem;"></div>
+      </div>
+    </div>
+  </div>
+
+  <section class="benefits" aria-label="Civic Sentinel benefits">
+    <div class="benefit"><span class="benefit-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19v-7m0 0 4 4m-4-4 4-4M19 5v7m0 0-4-4m4 4-4 4"/></svg></span><div><strong>Fast Response</strong><span>Issues resolved quickly<br>by civic teams</span></div></div>
+    <div class="benefit"><span class="benefit-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17V7m0 10h16M8 14l3-4 3 2 5-6"/></svg></span><div><strong>Real-time Tracking</strong><span>Track status of your<br>complaint anytime</span></div></div>
+    <div class="benefit"><span class="benefit-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6M4 4h16v16H4z"/></svg></span><div><strong>Transparent System</strong><span>Stay updated with every<br>step of the process</span></div></div>
+    <div class="benefit"><span class="benefit-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3"/><circle cx="6" cy="16" r="3"/><circle cx="18" cy="16" r="3"/><path d="m10 10-2 3m6-3 2 3m-7 3h6"/></svg></span><div><strong>Better Community</strong><span>Together, we build a<br>cleaner city</span></div></div>
+  </section>
+
+  <!-- ===================== TRACK TAB ===================== -->
+  <div id="panel-track" style="display:none;">
+    <div class="card">
+      <h3>Track Your Complaints</h3>
+      <p class="subtitle">Enter the phone number you used while filing the complaint.</p>
+      <div style="display:flex; gap:10px; max-width:420px;">
+        <input type="text" id="trackPhone" placeholder="Registered phone number">
+        <button class="btn btn-primary" onclick="loadMyComplaints()">Search</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:18px;">
+      <table>
+        <thead>
+          <tr><th>Image</th><th>ID</th><th>Issue</th><th>Severity</th><th>Status</th><th>Filed</th><th></th></tr>
+        </thead>
+        <tbody id="myComplaintsBody">
+          <tr><td colspan="7" style="color:#90a4b7;">No complaints loaded yet.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <p class="footer-note">Civic Sentinel — Final Year Project | YOLOv11-based Pothole & Garbage Detection with Live Geotagging</p>
+</div>
+
+<div id="detailModal"></div>
+
+<script src="/assets/api.js"></script>
+<script>
+let stream = null;
+let capturedBlob = null;
+let uploadedBlob = null;
+let currentLat = null, currentLng = null;
+let currentSource = "cam"; // cam | upload
+let analyzedResult = null;
+const SAVED_PHONE_KEY = 'civicSentinelCitizenPhone';
+
+function showTab(tab) {
+  document.getElementById('panel-report').style.display = tab === 'report' ? 'block' : 'none';
+  document.getElementById('panel-track').style.display = tab === 'track' ? 'block' : 'none';
+  document.getElementById('tab-report').classList.toggle('active', tab === 'report');
+  document.getElementById('tab-track').classList.toggle('active', tab === 'track');
+  if (tab === 'track') {
+    const savedPhone = localStorage.getItem(SAVED_PHONE_KEY);
+    const trackPhone = document.getElementById('trackPhone');
+    if (savedPhone && !trackPhone.value) trackPhone.value = savedPhone;
+    if (trackPhone.value) loadMyComplaints();
+  }
+}
+
+function setCaptureMode(mode) {
+  currentSource = mode;
+  document.getElementById('mode-cam').classList.toggle('active', mode === 'cam');
+  document.getElementById('mode-upload').classList.toggle('active', mode === 'upload');
+  document.getElementById('cam-block').style.display = mode === 'cam' ? 'block' : 'none';
+  document.getElementById('upload-block').style.display = mode === 'upload' ? 'block' : 'none';
+  document.getElementById('capturedPreview').style.display = 'none';
+  resetAnalysis();
+}
+
+async function initCamera() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    document.getElementById('video').srcObject = stream;
+  } catch (e) {
+    document.getElementById('cam-block').innerHTML = '<p style="color:#f87171;">Camera access denied or unavailable. Please use the Upload Image option instead.</p>';
+  }
+}
+initCamera();
+
+function capturePhoto() {
+  const video = document.getElementById('video');
+  const canvas = document.getElementById('canvas');
+  canvas.width = video.videoWidth || 640;
+  canvas.height = video.videoHeight || 480;
+  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+  canvas.toBlob(blob => {
+    capturedBlob = blob;
+    resetAnalysis();
+    document.getElementById('capturedImg').src = URL.createObjectURL(blob);
+    document.getElementById('capturedPreview').style.display = 'block';
+    analyzeImage();
+  }, 'image/jpeg', 0.92);
+}
+
+function retake() {
+  capturedBlob = null;
+  document.getElementById('capturedPreview').style.display = 'none';
+}
+
+document.getElementById('fileInput').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  currentSource = 'upload';
+  document.getElementById('mode-cam').classList.remove('active');
+  document.getElementById('mode-upload').classList.add('active');
+  uploadedBlob = file;
+  resetAnalysis();
+  document.getElementById('uploadPreviewWrap').innerHTML = `<img src="${URL.createObjectURL(file)}">`;
+  analyzeImage();
+});
+
+// ---- Live GPS Geotagging ----
+function initGeo() {
+  const status = document.getElementById('gpsStatus');
+  if (!navigator.geolocation) {
+    status.textContent = "Live location is not supported by this browser";
+    status.className = 'gps-pill status-warning';
+    return;
+  }
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      currentLat = pos.coords.latitude;
+      currentLng = pos.coords.longitude;
+      status.textContent = `✅ Locked: ${currentLat.toFixed(5)}, ${currentLng.toFixed(5)} (±${Math.round(pos.coords.accuracy)}m)`;
+      status.className = 'gps-pill status-success';
+      resolveAddress(currentLat, currentLng);
+    },
+    (err) => {
+      status.textContent = err.code === 3
+        ? "⚠️ Location request timed out — tap Refresh location"
+        : "⚠️ Location permission denied — enable GPS, then tap Refresh location";
+      status.className = 'gps-pill status-warning';
+    },
+    { enableHighAccuracy: true, timeout: 10000 }
+  );
+}
+initGeo();
+
+async function resolveAddress(latitude, longitude) {
+  const address = document.getElementById('address');
+  const status = document.getElementById('addressStatus');
+  address.value = '';
+  address.placeholder = 'Resolving exact address…';
+  status.textContent = 'Finding the nearest street and locality…';
+  try {
+    const res = await apiFetch(`/api/geocode?lat=${latitude}&lng=${longitude}`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Address lookup failed');
+    address.value = data.address;
+    status.textContent = 'Address found. You can correct it before submitting.';
+    status.className = 'field-hint status-success';
+  } catch (error) {
+    address.placeholder = `Lat ${latitude.toFixed(5)}, Lng ${longitude.toFixed(5)}`;
+    status.textContent = 'Could not resolve an address. Coordinates will still be saved.';
+    status.className = 'field-hint status-warning';
+  }
+}
+
+function resetAnalysis() {
+  analyzedResult = null;
+  document.getElementById('submitBtn').disabled = true;
+  document.getElementById('aiResultBox').innerHTML = '';
+}
+
+async function analyzeImage() {
+  const imageBlob = currentSource === 'cam' ? (capturedBlob || uploadedBlob) : (uploadedBlob || capturedBlob);
+  const statusEl = document.getElementById('submitStatus');
+  const analyzeBtn = document.getElementById('analyzeBtn');
+
+  if (!imageBlob) {
+    statusEl.style.color = '#f87171';
+    statusEl.textContent = 'Please capture or upload a photo first.';
+    return;
+  }
+
+  analyzeBtn.disabled = true;
+  statusEl.style.color = '#90a4b7';
+  statusEl.textContent = '🧠 Analyzing image only…';
+  const form = new FormData();
+  form.append('image', imageBlob, 'issue.jpg');
+
+  try {
+    const res = await apiFetch('/api/analyze', { method: 'POST', body: form });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Analysis failed');
+    analyzedResult = data;
+    renderAiResult(data);
+    document.getElementById('submitBtn').disabled = false;
+    statusEl.style.color = '#63e6be';
+    statusEl.textContent = '✅ Analysis complete. Review the result, then submit when ready.';
+  } catch (error) {
+    resetAnalysis();
+    statusEl.style.color = '#f87171';
+    statusEl.textContent = '❌ ' + error.message;
+  } finally {
+    analyzeBtn.disabled = false;
+  }
+}
+
+async function submitComplaint() {
+  const name = document.getElementById('citizenName').value.trim();
+  const phone = document.getElementById('citizenPhone').value.trim();
+  const email = document.getElementById('citizenEmail').value.trim();
+  const address = document.getElementById('address').value.trim();
+  const imageBlob = currentSource === 'cam' ? (capturedBlob || uploadedBlob) : (uploadedBlob || capturedBlob);
+  const statusEl = document.getElementById('submitStatus');
+
+  if (!imageBlob) { statusEl.style.color = '#f87171'; statusEl.textContent = 'Please capture or upload a photo first.'; return; }
+  if (!analyzedResult) { statusEl.style.color = '#f87171'; statusEl.textContent = 'Analyze the image before submitting.'; return; }
+  if (!name || !phone) { statusEl.style.color = '#f87171'; statusEl.textContent = 'Name and phone number are required.'; return; }
+  if (currentLat === null) { statusEl.style.color = '#f87171'; statusEl.textContent = 'Waiting for GPS lock — please allow location access.'; return; }
+
+  const btn = document.getElementById('submitBtn');
+  btn.disabled = true;
+  statusEl.style.color = '#90a4b7';
+  statusEl.textContent = 'Submitting your analyzed complaint…';
+
+  const form = new FormData();
+  form.append('image', imageBlob, 'issue.jpg');
+  form.append('citizen_name', name);
+  form.append('citizen_phone', phone);
+  form.append('citizen_email', email);
+  form.append('latitude', currentLat);
+  form.append('longitude', currentLng);
+  form.append('address', address);
+
+  try {
+    const res = await apiFetch('/api/complaints', { method: 'POST', body: form });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Submission failed');
+
+    renderAiResult(data);
+    localStorage.setItem(SAVED_PHONE_KEY, phone);
+    document.getElementById('trackPhone').value = phone;
+    statusEl.style.color = '#4ade80';
+    statusEl.textContent = `✅ Complaint ${data.id} registered successfully!`;
+  } catch (e) {
+    statusEl.style.color = '#f87171';
+    statusEl.textContent = '❌ ' + e.message + ' (Is the backend running at ' + API_BASE + '?)';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function severityBadge(sev) {
+  const cls = { High: 'badge-high', Medium: 'badge-medium', Low: 'badge-low' }[sev] || 'badge-low';
+  return `<span class="badge ${cls}">${sev} severity</span>`;
+}
+
+function renderAiResult(data) {
+  document.getElementById('aiResultBox').innerHTML = `
+    <div class="ai-result">
+      <h4>🤖 AI Detection Result ${data.ai_mode === 'demo' ? '(demo-mode detector)' : '(YOLOv11)'}</h4>
+      <p style="margin:4px 0;"><b>Issue:</b> ${data.issue_type.toUpperCase()} &nbsp; <b>Confidence:</b> ${data.confidence}% &nbsp; ${severityBadge(data.severity)}</p>
+      ${data.id ? `<p style="margin:4px 0; font-size:0.8rem; color:#90a4b7;">Complaint ID: ${data.id} • Dept: ${data.assigned_department}</p>` : '<p style="margin:4px 0; font-size:0.8rem; color:#90a4b7;">Preview only — no complaint has been submitted.</p>'}
+    </div>`;
+}
+
+// ---- Track complaints ----
+async function loadMyComplaints() {
+  const phone = document.getElementById('trackPhone').value.trim();
+  const body = document.getElementById('myComplaintsBody');
+  if (!phone) return;
+  body.innerHTML = '<tr><td colspan="7">Loading…</td></tr>';
+  try {
+    const res = await apiFetch(`/api/complaints?phone=${encodeURIComponent(phone)}`);
+    const list = await res.json();
+    if (!list.length) { body.innerHTML = '<tr><td colspan="7" style="color:#90a4b7;">No complaints found for this number.</td></tr>'; return; }
+    body.innerHTML = list.map(c => `
+      <tr>
+        <td><img class="thumb" src="${API_BASE}${c.image_path}"></td>
+        <td>${c.id}</td>
+        <td>${c.issue_type} ${severityBadge(c.severity)}</td>
+        <td>${c.confidence}%</td>
+        <td>${statusBadge(c.status)}</td>
+        <td>${new Date(c.created_at).toLocaleDateString()}</td>
+        <td><a class="link" onclick='openDetail(${JSON.stringify(c).replace(/'/g, "&apos;")})'>View</a></td>
+      </tr>`).join('');
+  } catch (e) {
+    body.innerHTML = `<tr><td colspan="7" style="color:#f87171;">Could not reach backend at ${API_BASE}</td></tr>`;
+  }
+}
+
+function statusBadge(s) {
+  const map = { Pending: 'badge-pending', 'In Progress': 'badge-progress', Resolved: 'badge-resolved', Rejected: 'badge-rejected' };
+  return `<span class="badge ${map[s] || 'badge-pending'}">${s}</span>`;
+}
+
+const savedPhone = localStorage.getItem(SAVED_PHONE_KEY);
+if (savedPhone) document.getElementById('trackPhone').value = savedPhone;
+
+function openDetail(c) {
+  document.getElementById('detailModal').innerHTML = `
+    <div class="modal-backdrop" onclick="if(event.target===this) this.remove()">
+      <div class="modal">
+        <img src="${API_BASE}${c.image_path}" style="width:100%; border-radius:10px; margin-bottom:12px;">
+        <h3>${c.id} — ${c.issue_type.toUpperCase()} ${severityBadge(c.severity)}</h3>
+        <p><b>Status:</b> ${statusBadge(c.status)} &nbsp; <b>Dept:</b> ${c.assigned_department || '—'}</p>
+        <p><b>Location:</b> ${c.latitude.toFixed(5)}, ${c.longitude.toFixed(5)} ${c.address ? '— ' + c.address : ''}</p>
+        <p><b>Filed:</b> ${new Date(c.created_at).toLocaleString()}</p>
+        ${c.admin_remarks ? `<p><b>Admin remarks:</b> ${c.admin_remarks}</p>` : ''}
+        <button class="btn btn-secondary btn-block" onclick="document.getElementById('detailModal').innerHTML=''">Close</button>
+      </div>
+    </div>`;
+}
+</script>
+</body>
+</html>

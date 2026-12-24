@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Civic Sentinel | Municipal Admin Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/style.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand"><span class="brand-mark"><svg class="brand-logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 28 6v8c0 8-5 13-12 16C9 27 4 22 4 14V6l12-4Zm-5 8v5h3v7h4v-7h3v-5h-3V7h-4v3h-3Z"/></svg></span><span class="brand-copy">Civic Sentinel <small>Municipal Admin Dashboard</small></span></div>
+  <div>
+    <a class="btn btn-secondary" href="/citizen">Citizen Portal</a>
+    <button class="btn btn-secondary" id="logoutBtn" onclick="logout()" style="display:none;">Logout</button>
+  </div>
+</div>
+
+<!-- ============ LOGIN SCREEN ============ -->
+<div class="container" id="loginScreen" style="max-width:420px; margin-top:80px;">
+  <div class="card">
+    <h2>Admin Login</h2>
+    <p class="subtitle">Municipal staff access only</p>
+    <label>Username</label>
+    <input type="text" id="loginUser" autocomplete="username">
+    <label>Password</label>
+    <input type="password" id="loginPass" autocomplete="current-password">
+    <button class="btn btn-primary btn-block" style="margin-top:18px;" onclick="doLogin()">Sign In</button>
+    <p id="loginError" style="color:#f87171; margin-top:10px;"></p>
+    <p style="color:#90a4b7; font-size:0.8rem; margin-top:14px;">Admin credentials are configured by your deployment administrator.</p>
+  </div>
+</div>
+
+<!-- ============ DASHBOARD ============ -->
+<div class="container" id="dashboard" style="display:none;">
+
+  <header class="page-heading">
+    <div class="page-kicker">Operations center</div>
+    <h1>See what your city needs next.</h1>
+    <p>Review reported issues, prioritize response, and keep residents moving.</p>
+  </header>
+
+  <div class="grid grid-4" id="statsRow"></div>
+
+  <div class="grid grid-2" style="margin-top:18px; align-items:start;">
+    <div class="card">
+      <h3>🗺️ Live Complaint Map</h3>
+      <div id="map" style="height:340px; border-radius:12px; margin-top:10px;"></div>
+    </div>
+    <div class="card">
+      <h3>📊 Issue Breakdown</h3>
+      <div id="breakdown" style="margin-top:14px;"></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:18px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+      <h3 style="margin:0;">📋 All Complaints</h3>
+      <div style="display:flex; gap:10px;">
+        <select id="filterStatus" onchange="loadComplaints()">
+          <option>All</option><option>Pending</option><option>In Progress</option><option>Resolved</option><option>Rejected</option>
+        </select>
+        <select id="filterType" onchange="loadComplaints()">
+          <option value="All">All Types</option><option value="pothole">Pothole</option><option value="garbage">Garbage</option>
+        </select>
+        <select id="filterSeverity" onchange="loadComplaints()">
+          <option value="All">All Severity</option><option value="High">High</option><option value="Medium">Medium</option><option value="Low">Low</option>
+        </select>
+        <button class="btn btn-secondary" onclick="loadComplaints(); loadStats();">🔄 Refresh</button>
+      </div>
+    </div>
+
+    <table style="margin-top:14px;">
+      <thead>
+        <tr><th>Image</th><th>ID</th><th>Citizen</th><th>Issue</th><th>Confidence</th><th>Severity</th><th>Dept</th><th>Status</th><th>Filed</th><th></th></tr>
+      </thead>
+      <tbody id="complaintsBody"><tr><td colspan="10">Loading…</td></tr></tbody>
+    </table>
+  </div>
+
+  <p class="footer-note">Civic Sentinel — Municipal Dashboard | Real-time AI-detected civic issue management</p>
+</div>
+
+<div id="detailModal"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/assets/api.js"></script>
+<script>
+let map = null;
+let markersLayer = null;
+
+function doLogin() {
+  const username = document.getElementById('loginUser').value.trim();
+  const password = document.getElementById('loginPass').value.trim();
+  apiFetch('/api/admin/login', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({username, password})
+  }).then(r => r.json()).then(data => {
+    if (data.success) {
+      sessionStorage.setItem('cs_admin', JSON.stringify(data.admin));
+      enterDashboard();
+    } else {
+      document.getElementById('loginError').textContent = 'Invalid username or password.';
+    }
+  }).catch(() => {
+    document.getElementById('loginError').textContent = `Could not reach backend at ${API_BASE}. Is it running?`;
+  });
+}
+
+function logout() {
+  sessionStorage.removeItem('cs_admin');
+  document.getElementById('dashboard').style.display = 'none';
+  document.getElementById('loginScreen').style.display = 'block';
+  document.getElementById('logoutBtn').style.display = 'none';
+}
+
+function enterDashboard() {
+  document.getElementById('loginScreen').style.display = 'none';
+  document.getElementById('dashboard').style.display = 'block';
+  document.getElementById('logoutBtn').style.display = 'inline-block';
+  initMap();
+  loadStats();
+  loadComplaints();
+}
+
+if (sessionStorage.getItem('cs_admin')) enterDashboard();
+
+function initMap() {
+  if (map) return;
+  map = L.map('map').setView([12.9716, 77.5946], 12); // default: Bengaluru
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+  markersLayer = L.layerGroup().addTo(map);
+}
+
+async function loadStats() {
+  try {
+    const res = await apiFetch('/api/stats');
+    const s = await res.json();
+    document.getElementById('statsRow').innerHTML = `
+      <div class="card stat-card"><div class="stat-num">${s.total}</div><div class="stat-label">Total Complaints</div></div>
+      <div class="card stat-card"><div class="stat-num" style="color:#fbbf24">${s.pending}</div><div class="stat-label">Pending</div></div>
+      <div class="card stat-card"><div class="stat-num" style="color:#38bdf8">${s.in_progress}</div><div class="stat-label">In Progress</div></div>
+      <div class="card stat-card"><div class="stat-num" style="color:#4ade80">${s.resolved}</div><div class="stat-label">Resolved</div></div>`;
+    document.getElementById('breakdown').innerHTML = `
+      <p>🕳️ Potholes: <b>${s.potholes}</b></p>
+      <p>🗑️ Garbage: <b>${s.garbage}</b></p>
+      <p>🚨 High severity (needs urgent action): <b style="color:#f87171">${s.high_severity}</b></p>
+      <p style="color:#90a4b7; font-size:0.8rem; margin-top:10px;">AI engine mode: <b>${s.ai_mode.toUpperCase()}</b> ${s.ai_mode === 'demo' ? '(no trained YOLOv11 weights found — using heuristic demo detector)' : '(YOLOv11 active)'}</p>`;
+  } catch (e) { /* backend offline */ }
+}
+
+async function loadComplaints() {
+  const status = document.getElementById('filterStatus').value;
+  const issue_type = document.getElementById('filterType').value;
+  const severity = document.getElementById('filterSeverity').value;
+  const body = document.getElementById('complaintsBody');
+  body.innerHTML = '<tr><td colspan="10">Loading…</td></tr>';
+  try {
+    const res = await apiFetch(`/api/complaints?status=${status}&issue_type=${issue_type}&severity=${severity}`);
+    const list = await res.json();
+    if (!list.length) { body.innerHTML = '<tr><td colspan="10" style="color:#90a4b7;">No complaints match these filters.</td></tr>'; return; }
+
+    body.innerHTML = list.map(c => `
+      <tr>
+        <td><img class="thumb" src="${API_BASE}${c.image_path}"></td>
+        <td>${c.id}</td>
+        <td>${c.citizen_name}<br><small style="color:#90a4b7">${c.citizen_phone}</small></td>
+        <td>${c.issue_type}</td>
+        <td>${c.confidence}%</td>
+        <td>${severityBadge(c.severity)}</td>
+        <td style="font-size:0.8rem;">${c.assigned_department || '—'}</td>
+        <td>${statusBadge(c.status)}</td>
+        <td style="font-size:0.8rem;">${new Date(c.created_at).toLocaleDateString()}</td>
+        <td><a class="link" onclick='openDetail(${JSON.stringify(c).replace(/'/g, "&apos;")})'>Manage</a></td>
+      </tr>`).join('');
+
+    updateMap(list);
+  } catch (e) {
+    body.innerHTML = `<tr><td colspan="10" style="color:#f87171;">Could not reach backend at ${API_BASE}</td></tr>`;
+  }
+}
+
+function updateMap(list) {
+  if (!markersLayer) return;
+  markersLayer.clearLayers();
+  const colors = { High: '#f87171', Medium: '#fbbf24', Low: '#4ade80' };
+  list.forEach(c => {
+    const marker = L.circleMarker([c.latitude, c.longitude], {
+      radius: 8, color: colors[c.severity] || '#38bdf8', fillColor: colors[c.severity] || '#38bdf8', fillOpacity: 0.8
+    }).bindPopup(`<b>${c.id}</b><br>${c.issue_type} (${c.severity})<br>${c.status}`);
+    markersLayer.addLayer(marker);
+  });
+  if (list.length) {
+    const bounds = L.latLngBounds(list.map(c => [c.latitude, c.longitude]));
+    map.fitBounds(bounds, { padding: [30, 30] });
+  }
+}
+
+function severityBadge(sev) {
+  const cls = { High: 'badge-high', Medium: 'badge-medium', Low: 'badge-low' }[sev] || 'badge-low';
+  return `<span class="badge ${cls}">${sev}</span>`;
+}
+function statusBadge(s) {
+  const map = { Pending: 'badge-pending', 'In Progress': 'badge-progress', Resolved: 'badge-resolved', Rejected: 'badge-rejected' };
+  return `<span class="badge ${map[s] || 'badge-pending'}">${s}</span>`;
+}
+
+function openDetail(c) {
+  document.getElementById('detailModal').innerHTML = `
+    <div class="modal-backdrop" onclick="if(event.target===this) this.remove()">
+      <div class="modal">
+        <img src="${API_BASE}${c.image_path}" style="width:100%; border-radius:10px; margin-bottom:12px;">
+        <h3>${c.id} — ${c.issue_type.toUpperCase()} ${severityBadge(c.severity)}</h3>
+        <p><b>Confidence:</b> ${c.confidence}% &nbsp; <b>Coverage:</b> ${(c.bbox_area_ratio*100).toFixed(1)}% of frame</p>
+        <p><b>Citizen:</b> ${c.citizen_name} (${c.citizen_phone}) ${c.citizen_email ? '— ' + c.citizen_email : ''}</p>
+        <p><b>Location:</b> ${c.latitude.toFixed(5)}, ${c.longitude.toFixed(5)} ${c.address ? '— ' + c.address : ''}</p>
+        <p><b>Filed:</b> ${new Date(c.created_at).toLocaleString()}</p>
+
+        <label>Status</label>
+        <select id="editStatus">
+          ${['Pending','In Progress','Resolved','Rejected'].map(s => `<option ${s===c.status?'selected':''}>${s}</option>`).join('')}
+        </select>
+        <label>Assigned Department</label>
+        <input type="text" id="editDept" value="${c.assigned_department || ''}">
+        <label>Admin Remarks</label>
+        <textarea id="editRemarks" rows="3">${c.admin_remarks || ''}</textarea>
+
+        <div style="display:flex; gap:10px; margin-top:16px;">
+          <button class="btn btn-primary btn-block" onclick="saveUpdate('${c.id}')">💾 Save Update</button>
+          <button class="btn btn-secondary" onclick="document.getElementById('detailModal').innerHTML=''">Close</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+async function saveUpdate(id) {
+  const status = document.getElementById('editStatus').value;
+  const assigned_department = document.getElementById('editDept').value;
+  const admin_remarks = document.getElementById('editRemarks').value;
+  await apiFetch(`/api/complaints/${id}`, {
+    method: 'PATCH', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ status, assigned_department, admin_remarks })
+  });
+  document.getElementById('detailModal').innerHTML = '';
+  loadComplaints();
+  loadStats();
+}
+</script>
+</body>
+</html>
