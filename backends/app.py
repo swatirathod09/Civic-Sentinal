@@ -1,11 +1,14 @@
-"""
+r"""
 Civic Sentinel - Backend API
 --------------------------------
 AI-powered Smart City Complaint & Management System
 
 Run:
-    pip install -r requirements.txt
-    python app.py
+    From the repository root:
+    .\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+    Set CIVIC_SENTINEL_ADMIN_USERNAME and CIVIC_SENTINEL_ADMIN_PASSWORD
+    to provision the initial admin account (password must be at least 12 characters).
+    .\.venv\Scripts\python.exe backend\app.py
 Server starts at http://localhost:5000
 
 Endpoints:
@@ -21,24 +24,22 @@ Endpoints:
 import os
 import sys
 import math
-import json
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime
 import requests
-from flask import Flask, request, jsonify, send_from_directory, Response
+from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 from werkzeug.utils import secure_filename
 from werkzeug.security import generate_password_hash, check_password_hash
 
 sys.path.append(os.path.dirname(__file__))
-from database_model import db, Complaint, Admin, gen_id
+from models.database import db, Complaint, Admin, gen_id
 from detection_model import detect_issue, get_mode
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+FRONTEND_DIR = os.path.join(os.path.dirname(BASE_DIR), "frontend")
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
-PROJECT_DIR = os.path.dirname(BASE_DIR)
-FRONTEND_DIR = os.path.join(PROJECT_DIR, "Frontend")
 
 ALLOWED_EXT = {"png", "jpg", "jpeg", "webp"}
 API_KEY = os.environ.get("CIVIC_SENTINEL_API_KEY", "civic-sentinel-local-key")
@@ -50,6 +51,22 @@ app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 app.config["MAX_CONTENT_LENGTH"] = 10 * 1024 * 1024  # 10 MB max upload
 
 db.init_app(app)
+
+
+@app.route("/")
+@app.route("/citizen")
+def citizen_portal():
+    return send_from_directory(FRONTEND_DIR, "citizen-index.html")
+
+
+@app.route("/admin")
+def admin_portal():
+    return send_from_directory(FRONTEND_DIR, "admin-index.html")
+
+
+@app.route("/assets/<path:filename>")
+def frontend_asset(filename):
+    return send_from_directory(FRONTEND_DIR, filename)
 
 
 @app.before_request
@@ -68,51 +85,6 @@ DEPARTMENT_MAP = {
 
 def allowed_file(filename):
     return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXT
-
-
-@app.route("/")
-def citizen_dashboard():
-    return send_from_directory(FRONTEND_DIR, "citizen-index.html")
-
-
-@app.route("/citizen")
-@app.route("/citizen/")
-def citizen_dashboard_alias():
-    return send_from_directory(FRONTEND_DIR, "citizen-index.html")
-
-
-@app.route("/admin")
-@app.route("/admin/")
-def admin_dashboard():
-    return send_from_directory(FRONTEND_DIR, "admin-index.html")
-
-
-@app.route("/Frontend/<path:filename>")
-def frontend_assets(filename):
-    return send_from_directory(FRONTEND_DIR, filename)
-
-
-@app.route("/api.js")
-def frontend_api_script():
-    api_script_path = os.path.join(FRONTEND_DIR, "api.js")
-    with open(api_script_path, "r", encoding="utf-8") as api_script_file:
-        api_script = api_script_file.read()
-
-    config_script = (
-        "window.CIVIC_SENTINEL_API_KEY = "
-        f"{json.dumps(API_KEY)};\n"
-    )
-    response = Response(
-        config_script + api_script,
-        mimetype="application/javascript",
-    )
-    response.headers["Cache-Control"] = "no-store"
-    return response
-
-
-@app.route("/style.css")
-def frontend_styles():
-    return send_from_directory(FRONTEND_DIR, "style.css")
 
 
 @app.route("/uploads/<path:filename>")
@@ -144,29 +116,7 @@ def reverse_geocode():
         response.raise_for_status()
         payload = response.json()
     except (requests.RequestException, ValueError):
-        try:
-            response = requests.get(
-                "https://photon.komoot.io/reverse",
-                params={"lat": latitude, "lon": longitude},
-                headers={"User-Agent": "CivicSentinel/1.0 civic-issue-reporting-demo"},
-                timeout=8,
-            )
-            response.raise_for_status()
-            payload = response.json()
-            features = payload.get("features", [])
-            address = features[0].get("properties", {}) if features else {}
-            address_parts = [
-                address.get(key)
-                for key in ("name", "street", "housenumber", "postcode", "city", "state", "country")
-                if address.get(key)
-            ]
-            return jsonify({
-                "address": ", ".join(address_parts),
-                "latitude": latitude,
-                "longitude": longitude,
-            })
-        except (requests.RequestException, ValueError):
-            return jsonify({"error": "address service is temporarily unavailable"}), 503
+        return jsonify({"error": "address service is temporarily unavailable"}), 503
 
     return jsonify({
         "address": payload.get("display_name", ""),
@@ -191,8 +141,7 @@ def analyze_image():
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as temporary_file:
             image.save(temporary_file)
             temporary_path = temporary_file.name
-        location_context = request.form.get("address", "").strip()
-        return jsonify(detect_issue(temporary_path, location_context))
+        return jsonify(detect_issue(temporary_path))
     except Exception as exc:
         return jsonify({"error": f"could not analyze image: {exc}"}), 422
     finally:
@@ -241,7 +190,7 @@ def submit_complaint():
     try:
         image.save(save_path)
         # --- Run YOLOv11 (or demo-mode) detection ---
-        result = detect_issue(save_path, address or None)
+        result = detect_issue(save_path)
     except Exception as exc:
         if os.path.exists(save_path):
             os.remove(save_path)
@@ -256,8 +205,6 @@ def submit_complaint():
         image_path=f"/uploads/{filename}",
         issue_type=result["issue_type"],
         ai_description=result["description"],
-        recommended_measures=json.dumps(result["recommended_measures"]),
-        measure_source=result["measure_source"],
         confidence=result["confidence"],
         severity=result["severity"],
         bbox_area_ratio=result["bbox_area_ratio"],
@@ -328,7 +275,7 @@ def update_complaint(complaint_id):
     if "assigned_department" in data:
         c.assigned_department = data["assigned_department"]
 
-    c.updated_at = datetime.now(timezone.utc)
+    c.updated_at = datetime.utcnow()
     db.session.commit()
     return jsonify(c.to_dict())
 
@@ -374,67 +321,52 @@ def admin_login():
     return jsonify({"success": False, "error": "invalid credentials"}), 401
 
 
-def seed_default_admin():
-    username = os.environ.get("CIVIC_SENTINEL_ADMIN_USERNAME", "").strip()
-    password = os.environ.get("CIVIC_SENTINEL_ADMIN_PASSWORD", "")
+def seed_admin_from_environment():
+    username = os.environ.get("CIVIC_SENTINEL_ADMIN_USERNAME")
+    password = os.environ.get("CIVIC_SENTINEL_ADMIN_PASSWORD")
 
-    if not username or not password:
+    if username is None and password is None:
+        username = password = None
+    elif not username or password is None:
         raise RuntimeError(
-            "CIVIC_SENTINEL_ADMIN_USERNAME and CIVIC_SENTINEL_ADMIN_PASSWORD "
-            "must be set before starting the application"
+            "Set both CIVIC_SENTINEL_ADMIN_USERNAME and "
+            "CIVIC_SENTINEL_ADMIN_PASSWORD to provision an admin account."
         )
-
-    admin = Admin.query.filter_by(username=username).first()
-    if admin:
-        admin.password_hash = generate_password_hash(password)
-        admin.department = "Municipal Corporation"
     else:
+        username = username.strip()
+        if not username:
+            raise RuntimeError("CIVIC_SENTINEL_ADMIN_USERNAME must not be empty.")
+        if len(password) < 12:
+            raise RuntimeError(
+                "CIVIC_SENTINEL_ADMIN_PASSWORD must be at least 12 characters."
+            )
+
+    legacy_admin = Admin.query.filter_by(username="admin").first()
+    if legacy_admin and check_password_hash(legacy_admin.password_hash, "admin123"):
+        db.session.delete(legacy_admin)
+        print("[seed] Removed legacy default admin account.")
+
+    if username and not Admin.query.filter_by(username=username).first():
         db.session.add(Admin(
             username=username,
             password_hash=generate_password_hash(password),
             department="Municipal Corporation",
         ))
-
-    if username != "admin":
-        legacy_admin = Admin.query.filter_by(username="admin").first()
-        if legacy_admin:
-            db.session.delete(legacy_admin)
+        print(f"[seed] Admin account provisioned for {username}.")
 
     db.session.commit()
-    print(f"[seed] Admin credentials configured for username: {username}")
-
-
-def ensure_complaints_schema():
-    with db.engine.connect() as connection:
-        columns = {
-            row[1]
-            for row in connection.exec_driver_sql("PRAGMA table_info(complaints)").fetchall()
-        }
-        additions = {
-            "recommended_measures": "TEXT",
-            "measure_source": "VARCHAR(20)",
-        }
-        for column_name, column_type in additions.items():
-            if column_name not in columns:
-                connection.exec_driver_sql(
-                    f"ALTER TABLE complaints ADD COLUMN {column_name} {column_type}"
-                )
-        connection.commit()
-
-
-def initialize_application():
-    with app.app_context():
-        db.create_all()
-        ensure_complaints_schema()
-        seed_default_admin()
-        print(f"[Civic Sentinel] AI detection mode: {get_mode().upper()}")
-
-
-initialize_application()
+    if not Admin.query.first():
+        print(
+            "[seed] No admin account configured. Set "
+            "CIVIC_SENTINEL_ADMIN_USERNAME and CIVIC_SENTINEL_ADMIN_PASSWORD "
+            "to enable admin login."
+        )
 
 
 if __name__ == "__main__":
     with app.app_context():
-        port = int(os.environ.get("PORT", "5000"))
-        print(f"[Civic Sentinel] Backend running at http://localhost:{port}")
-    app.run(debug=True, port=port)
+        db.create_all()
+        seed_admin_from_environment()
+        print(f"[Civic Sentinel] AI detection mode: {get_mode().upper()}")
+        print("[Civic Sentinel] Backend running at http://localhost:5000")
+    app.run(debug=True, port=5000)

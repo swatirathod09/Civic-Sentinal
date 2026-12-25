@@ -23,10 +23,8 @@ application never needs to know which mode is active.
 
 import os
 import random
-import json
 import cv2
 import numpy as np
-import requests
 
 WEIGHTS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "weights", "best.pt")
 CLASS_NAMES = ["pothole", "garbage"]
@@ -47,58 +45,6 @@ DESCRIPTIONS = {
         "Low": "No civic issue (pothole or garbage) confidently detected in the uploaded image.",
     },
 }
-
-RECOMMENDED_MEASURES = {
-    "pothole": {
-        "High": [
-            "Immediately barricade the pothole and warn approaching traffic.",
-            "Arrange urgent road inspection and temporary filling.",
-            "Permanently repair the pothole with suitable asphalt and compact the surface.",
-            "Inspect drainage and nearby road damage to prevent recurrence.",
-        ],
-        "Medium": [
-            "Place visible warning signs around the pothole.",
-            "Schedule repair during the next available road-maintenance window.",
-            "Fill and compact the damaged area, then check the surface after repair.",
-        ],
-        "Low": [
-            "Mark the location for routine road inspection.",
-            "Monitor the crack and repair it before it expands.",
-            "Keep the area clear of loose debris.",
-        ],
-    },
-    "garbage": {
-        "High": [
-            "Restrict access to the waste area and warn nearby residents.",
-            "Arrange immediate waste removal with appropriate protective equipment.",
-            "Clean and disinfect the area after collection.",
-            "Inspect for illegal dumping and add frequent collection where required.",
-        ],
-        "Medium": [
-            "Schedule waste collection at the earliest available time.",
-            "Collect and segregate the waste safely.",
-            "Clean the surrounding area and place a suitable bin nearby.",
-        ],
-        "Low": [
-            "Arrange routine litter pickup.",
-            "Remove loose waste and inspect the area for recurring dumping.",
-            "Add or relocate a public waste bin if needed.",
-        ],
-    },
-    "none": {
-        "Low": [
-            "Recheck the image if the civic issue is still visible.",
-            "Provide a clearer photo from a closer angle.",
-            "Submit a manual complaint if the issue is not detected.",
-        ],
-    },
-}
-
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
-GEMINI_API_URL = (
-    "https://generativelanguage.googleapis.com/v1beta/models/"
-    f"{GEMINI_MODEL}:generateContent"
-)
 
 _yolo_model = None
 _mode = "demo"
@@ -208,66 +154,7 @@ def _run_demo_inference(image_path):
         return "garbage", round(conf, 1), round(min(sat_ratio * 1.4, 0.95), 3)
 
 
-def _local_recommended_measures(class_name, severity):
-    measures_table = RECOMMENDED_MEASURES.get(class_name, RECOMMENDED_MEASURES["none"])
-    return measures_table.get(severity, measures_table["Low"])
-
-
-def _generate_gemini_measures(class_name, severity, confidence, bbox_area_ratio, location_context):
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if not api_key:
-        return _local_recommended_measures(class_name, severity), "local"
-
-    prompt = (
-        "You are a civic-maintenance advisor. Return only a JSON array of 3 to 5 "
-        "short, actionable measures. Do not add headings, explanations, or markdown. "
-        "Prioritize public safety, urgency, responsible department action, and "
-        "preventing recurrence. "
-        f"Issue type: {class_name}. Severity: {severity}. "
-        f"Detection confidence: {confidence:.1f}%. "
-        f"Image coverage: {bbox_area_ratio * 100:.1f}%. "
-        f"Location context: {location_context or 'not provided'}."
-    )
-    payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {
-            "temperature": 0.2,
-            "maxOutputTokens": 512,
-            "responseMimeType": "application/json",
-            "responseSchema": {
-                "type": "ARRAY",
-                "items": {"type": "STRING"},
-            },
-        },
-    }
-
-    try:
-        response = requests.post(
-            GEMINI_API_URL,
-            headers={
-                "Content-Type": "application/json",
-                "x-goog-api-key": api_key,
-            },
-            json=payload,
-            timeout=15,
-        )
-        response.raise_for_status()
-        response_payload = response.json()
-        text = response_payload["candidates"][0]["content"]["parts"][0]["text"]
-        measures = json.loads(text)
-        if (
-            not isinstance(measures, list)
-            or not 3 <= len(measures) <= 5
-            or any(not isinstance(measure, str) or not measure.strip() for measure in measures)
-        ):
-            raise ValueError("Gemini returned an invalid measures list")
-        return [measure.strip() for measure in measures], "gemini"
-    except (requests.RequestException, ValueError, KeyError, IndexError, TypeError) as exc:
-        print(f"[Gemini] Could not generate measures, using local fallback. Reason: {exc}")
-        return _local_recommended_measures(class_name, severity), "local"
-
-
-def detect_issue(image_path, location_context=None):
+def detect_issue(image_path):
     """
     Main entry point used by the Flask API.
 
@@ -289,13 +176,6 @@ def detect_issue(image_path, location_context=None):
     severity = compute_severity(class_name, conf, area_ratio)
     desc_table = DESCRIPTIONS.get(class_name, DESCRIPTIONS["none"])
     description = desc_table.get(severity, list(desc_table.values())[0])
-    recommended_measures, measure_source = _generate_gemini_measures(
-        class_name,
-        severity,
-        conf,
-        area_ratio,
-        location_context,
-    )
 
     return {
         "issue_type": class_name,
@@ -303,7 +183,5 @@ def detect_issue(image_path, location_context=None):
         "bbox_area_ratio": round(area_ratio, 3),
         "severity": severity,
         "description": description,
-        "recommended_measures": recommended_measures,
-        "measure_source": measure_source,
         "mode": _mode,
     }

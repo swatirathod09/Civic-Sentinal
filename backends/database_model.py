@@ -7,7 +7,6 @@ Run `python app.py` once to auto-create civic_sentinel.db
 
 from flask_sqlalchemy import SQLAlchemy
 from datetime import datetime
-import json
 import uuid
 
 db = SQLAlchemy()
@@ -15,7 +14,7 @@ db = SQLAlchemy()
 
 def gen_id(prefix="CS"):
     return f"{prefix}-{uuid.uuid4().hex[:8].upper()}"
-+9999999999
+
 
 class Complaint(db.Model):
     __tablename__ = "complaints"
@@ -32,8 +31,6 @@ class Complaint(db.Model):
     image_path = db.Column(db.String(255), nullable=False)
     issue_type = db.Column(db.String(50), nullable=False)       # pothole / garbage / none
     ai_description = db.Column(db.String(255), nullable=True)   # auto-generated 1-2 line desc
-    recommended_measures = db.Column(db.Text, nullable=True)
-    measure_source = db.Column(db.String(20), nullable=True)
     confidence = db.Column(db.Float, nullable=False, default=0.0)   # 0-100 %
     severity = db.Column(db.String(20), nullable=False, default="Low")  # Low/Medium/High
     bbox_area_ratio = db.Column(db.Float, nullable=True)        # fraction of image covered
@@ -61,8 +58,6 @@ class Complaint(db.Model):
             "image_path": self.image_path,
             "issue_type": self.issue_type,
             "ai_description": self.ai_description,
-            "recommended_measures": json.loads(self.recommended_measures) if self.recommended_measures else [],
-            "measure_source": self.measure_source or "local",
             "confidence": self.confidence,
             "severity": self.severity,
             "bbox_area_ratio": self.bbox_area_ratio,
